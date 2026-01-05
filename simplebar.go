@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 type ProgressBar struct {
@@ -13,6 +14,7 @@ type ProgressBar struct {
 	output    io.Writer
 	total     int
 	current   int
+	startTime time.Time
 	width     int
 	fillChar  string
 	headChar  string
@@ -27,6 +29,7 @@ func New(total int, opts ...Option) *ProgressBar {
 	pb := &ProgressBar{
 		output:    os.Stdout,
 		total:     total,
+		startTime: time.Now(),
 		width:     50,
 		fillChar:  "=",
 		headChar:  ">",
@@ -116,32 +119,56 @@ func (pb *ProgressBar) Finish() {
 // render constructs the string and prints it with \r
 func (pb *ProgressBar) render() {
 	percent := float64(pb.current) / float64(pb.total)
-	filledLen := int(percent * float64(pb.width))
 
-	if filledLen >= pb.width {
-		filledLen = pb.width
+	totalSlots := int(percent * float64(pb.width))
+	if totalSlots > pb.width {
+		totalSlots = pb.width
 	}
 
-	barFill := strings.Repeat(pb.fillChar, filledLen)
+	// determine component counts
+	var headCount int
+	var fillCount int
+
+	if totalSlots > 0 && totalSlots < pb.width {
+		headCount = 1
+		fillCount = totalSlots - 1
+	} else {
+		headCount = 0
+		fillCount = totalSlots
+	}
+
+	emptyCount := pb.width - fillCount - headCount
+
+	barFill := strings.Repeat(pb.fillChar, fillCount)
 
 	currentHead := ""
-	if filledLen > 0 && filledLen < pb.width {
+
+	if headCount > 0 {
 		currentHead = pb.headChar
-		if len(barFill) > 0 {
-			barFill = barFill[:len(barFill)-1]
-		}
-	} else if filledLen == pb.width {
-		currentHead = ""
 	}
 
-	barEmpty := strings.Repeat(pb.emptyChar, pb.width-len(barFill)-len(currentHead))
+	barEmpty := strings.Repeat(pb.emptyChar, emptyCount)
 
-	fmt.Fprintf(pb.output, "\r%s%s%s%s%s %3d%%",
+	var eta string
+	if pb.current == 0 {
+		eta = "..."
+	} else {
+		elapsed := time.Since(pb.startTime)
+
+		rate := float64(pb.current) / elapsed.Seconds()
+
+		remainingSeconds := float64(pb.total-pb.current) / rate
+		remainingDuration := time.Duration(remainingSeconds * float64(time.Second))
+		eta = remainingDuration.Round(time.Second).String()
+	}
+
+	fmt.Fprintf(pb.output, "\r%s%s%s%s%s %3d%% | ETA: %s",
 		pb.prefix,
 		barFill,
 		currentHead,
 		barEmpty,
 		pb.suffix,
 		int(percent*100),
+		eta,
 	)
 }
